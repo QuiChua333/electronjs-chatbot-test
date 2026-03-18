@@ -1,24 +1,46 @@
-import { contextBridge } from 'electron'
-import { electronAPI } from '@electron-toolkit/preload'
-import { appApi } from './features/app.api'
+/**
+ * Preload Script
+ *
+ * Exposes `window.electronAPI` to the renderer process via contextBridge.
+ * All methods communicate with the main process through IPC.
+ */
 
-const api = {
-  app: appApi
+import { contextBridge, ipcRenderer } from 'electron'
+import type { ElectronBridgeAPI } from '../shared/electron-bridge'
+
+const api: ElectronBridgeAPI = {
+  apiFetch: (args) => ipcRenderer.invoke('api:fetch', args),
+
+  apiStream: (args) => ipcRenderer.invoke('api:stream', args),
+
+  onStreamChunk: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      data: { streamId: string; chunk: string }
+    ) => callback(data)
+    ipcRenderer.on('api:stream-chunk', handler)
+    return () => ipcRenderer.removeListener('api:stream-chunk', handler)
+  },
+
+  onStreamEnd: (callback) => {
+    const handler = (_event: Electron.IpcRendererEvent, data: { streamId: string }) =>
+      callback(data)
+    ipcRenderer.on('api:stream-end', handler)
+    return () => ipcRenderer.removeListener('api:stream-end', handler)
+  },
+
+  onStreamError: (callback) => {
+    const handler = (
+      _event: Electron.IpcRendererEvent,
+      data: { streamId: string; error: string }
+    ) => callback(data)
+    ipcRenderer.on('api:stream-error', handler)
+    return () => ipcRenderer.removeListener('api:stream-error', handler)
+  },
+
+  apiUpload: (args) => ipcRenderer.invoke('api:upload', args),
+
+  getConfig: () => ipcRenderer.invoke('config:get')
 }
 
-// Use `contextBridge` APIs to expose Electron APIs to
-// renderer only if context isolation is enabled, otherwise
-// just add to the DOM global.
-if (process.contextIsolated) {
-  try {
-    contextBridge.exposeInMainWorld('electron', electronAPI)
-    contextBridge.exposeInMainWorld('api', api)
-  } catch (error) {
-    console.error(error)
-  }
-} else {
-  // @ts-ignore (define in dts)
-  window.electron = electronAPI
-  // @ts-ignore (define in dts)
-  window.api = api
-}
+contextBridge.exposeInMainWorld('api', api)
